@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Barkod Pro">
+    
+    <title>Barkod Pro</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        /* Apple Sistem Fontları ve Modern iOS Renkleri */
+        :root {
+            --ios-bg: #F2F2F7;
+            --ios-card: #FFFFFF;
+            --ios-blue: #007AFF;
+            --ios-green: #34C759;
+            --ios-red: #FF3B30;
+            --ios-text: #1C1C1E;
+            --ios-gray: #8E8E93;
+            --ios-light-gray: #E5E5EA;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            margin: 0; padding: 20px 15px; 
+            background-color: var(--ios-bg); 
+            color: var(--ios-text);
+            /* iPhone çentik (notch) altı güvenli alan için */
+            padding-top: env(safe-area-inset-top, 20px);
+            padding-bottom: env(safe-area-inset-bottom, 20px);
+        }
+
+        h2 { text-align: center; font-size: 24px; font-weight: 700; margin: 0 0 20px 0; letter-spacing: -0.5px; }
+
+        /* Kart Tasarımı */
+        .card {
+            background: var(--ios-card);
+            border-radius: 16px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.05);
+        }
+
+        /* Kamera Alanı */
+        #reader { width: 100%; border-radius: 12px; overflow: hidden; border: none !important; }
+        #reader video { border-radius: 12px; }
+
+        /* Giriş Kutuları */
+        .input-group { margin-bottom: 12px; }
+        .input-group label { display: block; font-size: 13px; color: var(--ios-gray); margin-bottom: 6px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+        
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 14px 16px;
+            font-size: 16px; /* 16px iOS'ta otomatik zoom'u engeller */
+            border: 1px solid var(--ios-light-gray);
+            border-radius: 12px;
+            background-color: #FAFAFC;
+            color: var(--ios-text);
+            -webkit-appearance: none;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus, textarea:focus { border-color: var(--ios-blue); background-color: #FFF; }
+        
+        textarea { height: 200px; resize: none; font-family: monospace; font-size: 14px; line-height: 1.5; }
+
+        /* Butonlar */
+        .btn-row { display: flex; gap: 10px; margin-bottom: 12px; }
+        button {
+            width: 100%; padding: 16px;
+            font-size: 17px; font-weight: 600;
+            border: none; border-radius: 12px;
+            cursor: pointer; color: white;
+            -webkit-appearance: none;
+        }
+        button:active { opacity: 0.7; transform: scale(0.98); }
+        
+        .btn-add { background-color: var(--ios-green); margin-top: 5px; }
+        .btn-primary { background-color: var(--ios-blue); }
+        .btn-danger { background-color: var(--ios-red); }
+        .btn-export { background-color: var(--ios-text); }
+        .btn-clear { background-color: transparent; color: var(--ios-red); border: 1px solid var(--ios-red); padding: 12px; font-size: 15px;}
+    </style>
+</head>
+<body>
+
+    <h2>Barkod Pro</h2>
+
+    <div class="card" id="cameraCard" style="display: none;">
+        <div id="reader"></div>
+        <button id="stopBtn" class="btn-danger" style="margin-top: 10px;">Kamerayı Kapat</button>
+    </div>
+
+    <div class="btn-row">
+        <button id="startBtn" class="btn-primary">📷 Kamerayı Aç</button>
+        <button id="exportBtn" class="btn-export">⬇️ TXT İndir</button>
+    </div>
+
+    <div class="card">
+        <div class="input-group">
+            <label for="barcodeInput">Barkod</label>
+            <input type="text" id="barcodeInput" placeholder="Okutun veya yazın..." autocorrect="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="input-group">
+            <label for="noteInput">Not (İsteğe Bağlı)</label>
+            <input type="text" id="noteInput" placeholder="Durum, parça bilgisi vb.">
+        </div>
+        <button id="addBtn" class="btn-add">Listeye Ekle</button>
+    </div>
+
+    <div class="card">
+        <div class="input-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <label style="margin: 0;">Kayıt Geçmişi</label>
+            <button id="clearBtn" class="btn-clear" style="width: auto; padding: 4px 8px; font-size: 12px; border-radius: 6px;">Temizle</button>
+        </div>
+        <textarea id="notepad" placeholder="Kayıtlar burada listelenecek..."></textarea>
+    </div>
+
+    <script>
+        const notepad = document.getElementById('notepad');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const barcodeInput = document.getElementById('barcodeInput');
+        const noteInput = document.getElementById('noteInput');
+        const addBtn = document.getElementById('addBtn');
+        const cameraCard = document.getElementById('cameraCard');
+
+        let html5QrScanner;
+
+        window.onload = () => {
+            const saved = localStorage.getItem('barcode_list_pro');
+            if (saved) notepad.value = saved;
+        };
+
+        notepad.addEventListener('input', () => {
+            localStorage.setItem('barcode_list_pro', notepad.value);
+        });
+
+        function onScanSuccess(decodedText) {
+            if (barcodeInput.value !== decodedText) {
+                barcodeInput.value = decodedText;
+                if (navigator.vibrate) navigator.vibrate([100, 50, 100]); // Çift titreşim (iOS destekliyorsa)
+                noteInput.focus();
+                
+                // Okuma başarılı olunca kamerayı otomatik kapatarak şarj/ısınma tasarrufu sağla
+                stopScan(); 
+            }
+        }
+
+        addBtn.addEventListener('click', () => {
+            const barcode = barcodeInput.value.trim();
+            const note = noteInput.value.trim();
+
+            if (!barcode) {
+                barcodeInput.focus();
+                return;
+            }
+
+            const currentContent = notepad.value.trim();
+            const lines = currentContent === "" ? [] : currentContent.split('\n');
+            const nextNumber = lines.length + 1;
+            
+            // Tarih ve Saati daha temiz bir formatta al
+            const now = new Date();
+            const timeStr = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+            
+            let entry = `${nextNumber}. [${timeStr}] ${barcode}`;
+            if (note !== "") entry += ` | Not: ${note}`;
+            entry += `\n`;
+            
+            notepad.value += entry;
+            localStorage.setItem('barcode_list_pro', notepad.value);
+            notepad.scrollTop = notepad.scrollHeight;
+
+            barcodeInput.value = '';
+            noteInput.value = '';
+            barcodeInput.focus();
+        });
+
+        noteInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); }});
+        barcodeInput.addEventListener('keypress', (e) => { 
+            if (e.key === 'Enter') { 
+                e.preventDefault(); 
+                noteInput.value === "" ? noteInput.focus() : addBtn.click(); 
+            }
+        });
+
+        function startScan() {
+            cameraCard.style.display = 'block';
+            startBtn.style.display = 'none';
+            
+            // html5-qrcode'un kendi çirkin çerçevesini gizlemek için
+            html5QrScanner = new Html5Qrcode("reader");
+            html5QrScanner.start(
+                { facingMode: "environment" }, 
+                { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+                onScanSuccess
+            ).catch(err => {
+                alert("Kamera hatası. Lütfen izinleri kontrol edin.");
+                stopScan();
+            });
+        }
+
+        function stopScan() {
+            if (html5QrScanner) {
+                html5QrScanner.stop().then(() => {
+                    html5QrScanner.clear();
+                    cameraCard.style.display = 'none';
+                    startBtn.style.display = 'block';
+                });
+            }
+        }
+
+        function downloadTxt() {
+            const text = notepad.value;
+            if (!text) return;
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('tr-TR').replace(/\./g, '-');
+            
+            a.href = url;
+            a.download = `Saha_Barkod_Raporu_${dateStr}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+        }
+
+        startBtn.addEventListener('click', startScan);
+        stopBtn.addEventListener('click', stopScan);
+        exportBtn.addEventListener('click', downloadTxt);
+        clearBtn.addEventListener('click', () => {
+            if(confirm("Tüm kayıtları silmek istediğinize emin misiniz?")) {
+                notepad.value = '';
+                localStorage.removeItem('barcode_list_pro');
+            }
+        });
+    </script>
+</body>
+</html>
